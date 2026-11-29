@@ -67,6 +67,8 @@ miio::CloudClient qr_login_flow(const std::string& country = "CN") {
                 login = miio::QrLogin::begin(country);
                 ++qr_number;
                 continue;
+            case miio::QrLoginStatus::Cancelled:
+                throw miio::CancelledError("QR login cancelled");
             case miio::QrLoginStatus::Error:
                 throw miio::Error("QR login poll failed");
         }

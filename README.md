@@ -13,13 +13,28 @@
 
 ## 构建
 
+### Linux / macOS
+
 ```sh
 cmake -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
-./build/miio_tests     # 单元测试（签名与 micloud 逐字节比对）
+./build/miio_tests     # 单元测试（签名与 micloud 逐字节比对 + C ABI）
 ```
 
-依赖：C++17、OpenSSL（TLS）。nlohmann/json、qrcodegen（仅示例用）已 vendored，
+### Windows (MSVC + vcpkg OpenSSL)
+
+```powershell
+cmake -B build-win -G "Visual Studio 18 2026" -A x64 `
+  -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT\scripts\buildsystems\vcpkg.cmake" `
+  -DVCPKG_TARGET_TRIPLET=x64-windows-static-md `
+  -DMIIO_BUILD_C_API=ON
+cmake --build build-win --config Release
+.\build-win\Release\miio_tests.exe
+```
+
+开启 `MIIO_BUILD_C_API=ON`（默认开启）时会额外构建跨语言 C ABI 动态库 `miio_c.dll` / `libmiio_c.so`（头文件 [`include/miio/miio_c.h`](include/miio/miio_c.h)），供 C# / Rust / Python 等语言通过 FFI/P/Invoke 直接调用。使用 `x64-windows-static-md` 三元组可将 OpenSSL 静态内嵌至单文件 `miio_c.dll`。
+
+依赖：C++17、OpenSSL（TLS）。nlohmann/json、qrcodegen 已 vendored，
 其余密码原语（MD5/SHA1/SHA256/RC4/base64）自实现。
 
 > 本机（无 sudo）需指定 brew OpenSSL：`cmake -B build -DCMAKE_PREFIX_PATH=/home/linuxbrew/.linuxbrew`

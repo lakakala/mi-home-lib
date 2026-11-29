@@ -196,6 +196,53 @@ static void test_lan_wire_format() {
 }
 #endif
 
+#ifdef MIIO_HAVE_C_API
+#include <cstring>
+#include "miio/miio_c.h"
+
+static void test_c_api() {
+    const char* ver = miio_c_version();
+    CHECK(ver != nullptr && std::strlen(ver) > 0);
+
+    // QR encoding via C ABI
+    int qr_size = 0;
+    uint8_t* modules = nullptr;
+    char* err = nullptr;
+    miio_status_t st = miio_qr_encode_modules(
+        "https://account.xiaomi.com/pass/qr/login?ticket=test", &qr_size, &modules, &err);
+    CHECK_EQ(st, MIIO_OK);
+    CHECK(err == nullptr);
+    CHECK(qr_size >= 21);
+    CHECK(modules != nullptr);
+    miio_bytes_free(modules);
+
+    // Empty QR text -> invalid arg
+    st = miio_qr_encode_modules("", &qr_size, &modules, &err);
+    CHECK_EQ(st, MIIO_ERR_INVALID_ARG);
+    CHECK(err != nullptr);
+    miio_string_free(err);
+    err = nullptr;
+
+    // Invalid credentials JSON -> invalid arg with error message
+    miio_cloud_client_t* client = nullptr;
+    st = miio_client_from_credentials_json(R"({"user_id":"123"})", &client, &err);
+    CHECK_EQ(st, MIIO_ERR_INVALID_ARG);
+    CHECK(client == nullptr);
+    CHECK(err != nullptr);
+    miio_string_free(err);
+    err = nullptr;
+
+    // Valid credentials JSON creates and destroys client cleanly
+    st = miio_client_from_credentials_json(
+        R"({"user_id":"10001","ssecurity":"c3NlY3VyaXR5","service_token":"tok123","country":"CN"})",
+        &client, &err);
+    CHECK_EQ(st, MIIO_OK);
+    CHECK(client != nullptr);
+    CHECK(err == nullptr);
+    miio_client_destroy(client);
+}
+#endif
+
 int main() {
     test_md5();
     test_base64();
@@ -205,6 +252,9 @@ int main() {
     test_nonce();
     test_qr_login_parse();
     test_types();
+#ifdef MIIO_HAVE_C_API
+    test_c_api();
+#endif
 #ifdef MIIO_HAVE_LAN
     test_lan_wire_format();
 #endif

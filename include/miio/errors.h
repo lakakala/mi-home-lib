@@ -23,6 +23,12 @@ public:
     explicit TimeoutError(const std::string& what) : Error(what) {}
 };
 
+/// Operation cancelled by caller.
+class CancelledError : public Error {
+public:
+    explicit CancelledError(const std::string& what) : Error(what) {}
+};
+
 /// Malformed packet: bad magic, bad length, checksum mismatch, decrypt failure.
 class ProtocolError : public Error {
 public:

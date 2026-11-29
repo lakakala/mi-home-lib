@@ -1,6 +1,10 @@
 build/
 build-*/
+vcpkg_installed/
 *.o
 *.a
 *.so
+*.dll
+*.lib
+*.pdb
 .cache/

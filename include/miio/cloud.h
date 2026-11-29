@@ -1,7 +1,9 @@
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -35,6 +37,7 @@ struct CloudDevice {
     std::string localip;
     std::string token;       // LAN token (hex), still returned by the cloud
     std::string parent_id;   // gateway did for sub-devices
+    std::string spec_type;   // miot-spec URN (e.g. urn:miot-spec-v2:device:light:...)
     bool online = false;
 };
 
@@ -62,6 +65,8 @@ enum class QrLoginStatus {
     Waiting,
     /// The QR code expired or was cancelled; call QrLogin::begin() again.
     Expired,
+    /// Cancelled locally via cancel().
+    Cancelled,
     /// Network or protocol error (message in the thrown exception's what()).
     Error,
 };
@@ -87,10 +92,13 @@ public:
     /// URL the phone opens after scanning (informational).
     const std::string& login_url() const { return login_url_; }
 
-    /// Block until confirmed / expired / timeout. The server holds the poll
+    /// Block until confirmed / expired / cancelled / timeout. The server holds the poll
     /// up to 300 s; pass a shorter timeout only to yield to the caller
     /// (note: aborting a poll early may invalidate the QR server-side).
     QrLoginStatus poll(int timeout_ms = 300000);
+
+    /// Cancel an in-progress poll() from another thread (thread-safe).
+    void cancel();
 
     /// Valid after Confirmed.
     const Credentials& credentials() const { return creds_; }
@@ -107,6 +115,7 @@ private:
     std::string login_url_;
     Credentials creds_;
     HttpClient http_;
+    std::shared_ptr<std::atomic<bool>> cancel_ = std::make_shared<std::atomic<bool>>(false);
 };
 
 /// Xiaomi cloud (api.io.mi.com) client — device control.

@@ -40,6 +40,18 @@ std::string unwrap_body(const bytes& body) {
     return text;
 }
 
+std::string json_str(const json& obj, const char* key) {
+    auto it = obj.find(key);
+    if (it == obj.end() || !it->is_string()) return "";
+    return it->get<std::string>();
+}
+
+bool json_bool(const json& obj, const char* key, bool fallback = false) {
+    auto it = obj.find(key);
+    if (it == obj.end() || !it->is_boolean()) return fallback;
+    return it->get<bool>();
+}
+
 }  // namespace
 
 QrLogin QrLogin::begin(const std::string& country) {
@@ -65,13 +77,24 @@ QrLogin QrLogin::begin(const std::string& country) {
     return session;
 }
 
+void QrLogin::cancel() {
+    if (cancel_) {
+        cancel_->store(true, std::memory_order_release);
+    }
+}
+
 QrLoginStatus QrLogin::poll(int timeout_ms) {
     if (lp_.empty()) throw Error("QrLogin::poll called before begin()");
+    if (cancel_ && cancel_->load(std::memory_order_acquire)) {
+        return QrLoginStatus::Cancelled;
+    }
 
     HttpResponse r;
     try {
-        r = http_.request(lp_, "GET", {}, {}, timeout_ms);
-    } catch (const NetworkError& e) {
+        r = http_.request(lp_, "GET", {}, {}, timeout_ms, cancel_.get());
+    } catch (const CancelledError&) {
+        return QrLoginStatus::Cancelled;
+    } catch (const NetworkError&) {
         // The server holds the long poll up to 300 s; an interrupted/aborted
         // poll means "nothing happened yet" — re-polling the same lp URL is
         // usually still valid until the QR expires server-side.
@@ -188,22 +211,44 @@ json CloudClient::call(const std::string& path, const std::string& method,
 }
 
 std::vector<CloudDevice> CloudClient::device_list() {
-    json j = call("/v2/home/device_list_page", "POST",
-                  {{"data", "{\"dids\":[]}"}});
     std::vector<CloudDevice> out;
-    if (!j.contains("result")) return out;
-    const json& result = j["result"];
-    if (!result.contains("list") || !result["list"].is_array()) return out;
-    for (const auto& item : result["list"]) {
-        CloudDevice d;
-        d.did = item.value("did", "");
-        d.model = item.value("model", "");
-        d.name = item.value("name", "");
-        d.localip = item.value("localip", "");
-        d.token = item.value("token", "");
-        d.parent_id = item.value("parent_id", "");
-        d.online = item.value("isOnline", false);
-        out.push_back(std::move(d));
+    std::string start_did;
+
+    for (int page = 0; page < 20; ++page) {
+        json req = {
+            {"getVirtualModel", false},
+            {"getHuamiDevices", 0},
+            {"limit", 200},
+        };
+        if (!start_did.empty()) {
+            req["start_did"] = start_did;
+        }
+
+        json j = call("/v2/home/device_list_page", "POST", {{"data", req.dump()}});
+        if (!j.contains("result") || !j["result"].is_object()) break;
+        const json& result = j["result"];
+        if (result.contains("list") && result["list"].is_array()) {
+            for (const auto& item : result["list"]) {
+                if (!item.is_object()) continue;
+                CloudDevice d;
+                d.did = json_str(item, "did");
+                d.model = json_str(item, "model");
+                d.name = json_str(item, "name");
+                d.localip = json_str(item, "localip");
+                d.token = json_str(item, "token");
+                d.parent_id = json_str(item, "parent_id");
+                d.spec_type = json_str(item, "spec_type");
+                d.online = json_bool(item, "isOnline", false);
+                out.push_back(std::move(d));
+            }
+        }
+
+        bool has_more = json_bool(result, "has_more", false);
+        std::string next_did = json_str(result, "next_start_did");
+        if (!has_more || next_did.empty() || next_did == start_did) {
+            break;
+        }
+        start_did = std::move(next_did);
     }
     return out;
 }
